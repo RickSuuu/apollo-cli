@@ -90,6 +90,7 @@ apl get application timeout
 | --- | --- |
 | `apl init` | Create `.apollo-cli.toml` |
 | `apl show` | Show current config (token masked) |
+| `apl show <field>` | Show a single field value (e.g. `apl show app_id`) |
 | `apl envs` | List environments and clusters |
 | `apl ns` | List namespaces |
 | `apl get <ns> [key]` | Read config; supports `--keys k1,k2` |
@@ -121,10 +122,11 @@ apl get application --env FAT --format json
 ## Changing configuration
 
 ```bash
-# Update a value (confirmation prompt; `--comment` applies when creating a new key only—existing keys keep Portal notes)
+# Update a value (confirmation prompt; --comment applies when creating a new key
+# only—existing keys keep Portal notes)
 apl set application timeout 5000 --yes
 
-# New key with a comment (omit `--comment` when updating an existing key)
+# New key with a comment (omit --comment when updating an existing key)
 apl set application new.feature.flag true --comment "rollout flag" --yes
 
 # Publish so changes take effect
@@ -135,7 +137,20 @@ apl publish application --title "update timeout"
 
 ## Configuration file
 
-Path: project root `.apollo-cli.toml`
+### Location and discovery
+
+`apl init` creates `.apollo-cli.toml` in the current directory. When running any other command, `apl` searches for this file starting from the current directory and walking up through parent directories (similar to how Git finds `.git`). This means you can run `apl` from any subdirectory of your project.
+
+```
+my-project/
+├── .apollo-cli.toml    ← apl init creates it here
+├── src/
+│   └── ...             ← apl get works here too
+└── tests/
+    └── ...             ← and here
+```
+
+### Format
 
 ```toml
 portal_url       = "http://apollo-portal.your-company.com"
@@ -147,7 +162,11 @@ default_operator = "your-domain-account"
 rate_limit_qps   = 10
 ```
 
-**Precedence:** CLI flags > environment variables > config file > defaults
+### Precedence
+
+```
+CLI flags  >  Environment variables  >  Config file  >  Defaults
+```
 
 Environment variables:
 
@@ -232,29 +251,56 @@ git push origin vX.Y.Z
 | macOS x86_64 (Intel) | macos-15-intel, native |
 | macOS aarch64 (Apple Silicon) | macos-latest, native |
 
+## Error handling
+
+`apl` uses structured error types instead of generic strings. Errors you may encounter:
+
+| Error | Meaning |
+| --- | --- |
+| `portal_url not set` | Required config field missing — run `apl init` |
+| `401 Unauthorized` | Token invalid or expired |
+| `403 Forbidden` | No permission for the namespace |
+| `404 Not Found` | Check appId / env / namespace / key |
+| `Write operations are blocked for PRO` | Use Apollo Portal for production changes |
+| `Confirmation required but stdin is not a terminal` | Pass `--yes` or run interactively |
+| `GitHub API rate limit exceeded` | Set `GITHUB_TOKEN` or wait |
+
 ## Repository layout
 
 ```
 apl-cli/
 ├── .github/workflows/
-│   └── release.yml     # CI: tag → build → Release
+│   └── release.yml          # CI: tag → build → Release
 ├── Cargo.toml
-├── install.sh
+├── install.sh               # One-line install script
 ├── LICENSE
 ├── README.md
 ├── README.zh-CN.md
 ├── skills/
 │   └── apl-cli/
-│       └── SKILL.md    # Agent Skill (source)
+│       ├── SKILL.md         # Agent Skill definition
+│       └── references/
+│           └── setup.md     # Skill setup guide
 └── src/
-    ├── main.rs
-    ├── cli.rs
-    ├── config.rs
-    ├── client.rs
-    ├── models.rs
-    ├── output.rs
-    ├── upgrade.rs
-    └── commands.rs
+    ├── main.rs              # Entry point
+    ├── cli.rs               # CLI definition (clap derive)
+    ├── config.rs            # Config loading & priority merging
+    ├── client.rs            # Apollo Open API HTTP client
+    ├── constants.rs         # Centralized constants
+    ├── error.rs             # Structured error types (AplError)
+    ├── models.rs            # API request/response models
+    ├── output.rs            # Output formatting (text table / JSON)
+    ├── version_check.rs     # Version cache & GitHub release check
+    ├── skill_sync.rs        # Skill file synchronization
+    ├── upgrade.rs           # Binary self-upgrade
+    └── commands/
+        ├── mod.rs           # Command dispatch + shared helpers
+        ├── init.rs          # apl init
+        ├── show.rs          # apl show
+        ├── get.rs           # apl get
+        ├── set.rs           # apl set
+        ├── delete.rs        # apl delete
+        └── publish.rs       # apl publish
 ```
 
 ## License

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use crate::constants::{CONFIG_FILE, DEFAULT_CLUSTER, DEFAULT_ENV, DEFAULT_OPERATOR, DEFAULT_RATE_LIMIT_QPS};
+use crate::error::AplError;
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct AplConfig {
@@ -16,7 +17,22 @@ pub struct AplConfig {
 }
 
 impl AplConfig {
+    /// Search for the config file starting from the current directory and
+    /// walking up to ancestors (like `.git` discovery). Falls back to
+    /// `./CONFIG_FILE` if nothing is found (so `init` creates it in cwd).
     pub fn path() -> PathBuf {
+        if let Ok(mut dir) = std::env::current_dir() {
+            loop {
+                let candidate = dir.join(CONFIG_FILE);
+                if candidate.is_file() {
+                    return candidate;
+                }
+                if !dir.pop() {
+                    break;
+                }
+            }
+        }
+        // Not found anywhere — default to cwd (used by `init`).
         PathBuf::from(CONFIG_FILE)
     }
 
@@ -66,13 +82,13 @@ impl Resolved {
         let file = AplConfig::load()?;
 
         let portal_url = first_of(cli_portal_url, file.portal_url.as_deref())
-            .context("portal_url not set. Run: apl init --portal-url <url> --token <token> --app-id <id>")?;
+            .ok_or(AplError::ConfigMissing { field: "portal_url" })?;
 
         let token = first_of(cli_token, file.token.as_deref())
-            .context("token not set. Run: apl init --portal-url <url> --token <token> --app-id <id>")?;
+            .ok_or(AplError::ConfigMissing { field: "token" })?;
 
         let app_id = first_of(cli_app_id, file.default_app_id.as_deref())
-            .context("app_id not set. Run: apl init --portal-url <url> --token <token> --app-id <id>")?;
+            .ok_or(AplError::ConfigMissing { field: "app_id" })?;
 
         let env = first_of(cli_env, file.default_env.as_deref()).unwrap_or(DEFAULT_ENV.into());
         let cluster = first_of(cli_cluster, file.default_cluster.as_deref()).unwrap_or(DEFAULT_CLUSTER.into());

@@ -83,6 +83,28 @@ pub fn single_item(item: &ConfigItem, fmt: &OutputFormat) {
     }
 }
 
+pub fn item_refs(list: &[&ConfigItem], fmt: &OutputFormat) {
+    match fmt {
+        OutputFormat::Json => {
+            let map: BTreeMap<&str, &str> =
+                list.iter().map(|i| (i.key.as_str(), i.value.as_str())).collect();
+            println!("{}", serde_json::to_string_pretty(&map).unwrap());
+        }
+        OutputFormat::Text => {
+            if list.is_empty() {
+                println!("(no matching items)");
+                return;
+            }
+            let max_key = list.iter().map(|i| i.key.len()).max().unwrap_or(10).max(10);
+            println!("{:<width$}  {}", "Key".bold(), "Value".bold(), width = max_key);
+            println!("{}", "─".repeat(max_key + 50));
+            for item in list {
+                println!("{:<width$}  {}", item.key, item.value, width = max_key);
+            }
+        }
+    }
+}
+
 pub fn env_clusters(list: &[EnvCluster], fmt: &OutputFormat) {
     match fmt {
         OutputFormat::Json => {

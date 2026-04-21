@@ -3,9 +3,12 @@ mod client;
 mod commands;
 mod config;
 mod constants;
+mod error;
 mod models;
 mod output;
+mod skill_sync;
 mod upgrade;
+mod version_check;
 
 use clap::Parser;
 

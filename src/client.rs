@@ -1,12 +1,13 @@
 use std::num::NonZeroU32;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use governor::{Quota, RateLimiter, clock::{Clock, DefaultClock}};
 use reqwest::blocking::Client;
 use reqwest::StatusCode;
 
 use crate::config::Resolved;
 use crate::constants::{DEFAULT_RATE_LIMIT_QPS, HTTP_TIMEOUT_SECS};
+use crate::error::AplError;
 use crate::models::*;
 
 type DirectLimiter = RateLimiter<
@@ -85,9 +86,7 @@ impl ApolloClient {
         if resp.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        if !resp.status().is_success() {
-            bail!("{}", Self::fmt_error(resp));
-        }
+        let resp = Self::check_response(resp)?;
         Ok(Some(resp.json()?))
     }
 
@@ -100,9 +99,7 @@ impl ApolloClient {
             self.base, self.env, self.app_id, self.cluster, ns
         );
         let resp = self.request(reqwest::Method::POST, &url)?.json(req).send()?;
-        if !resp.status().is_success() {
-            bail!("{}", Self::fmt_error(resp));
-        }
+        let resp = Self::check_response(resp)?;
         Ok(resp.json()?)
     }
 
@@ -121,9 +118,7 @@ impl ApolloClient {
             url.push_str("?createIfNotExists=true");
         }
         let resp = self.request(reqwest::Method::PUT, &url)?.json(req).send()?;
-        if !resp.status().is_success() {
-            bail!("{}", Self::fmt_error(resp));
-        }
+        Self::check_response(resp)?;
         Ok(())
     }
 
@@ -133,9 +128,7 @@ impl ApolloClient {
             self.base, self.env, self.app_id, self.cluster, ns, key, operator
         );
         let resp = self.request(reqwest::Method::DELETE, &url)?.send()?;
-        if !resp.status().is_success() {
-            bail!("{}", Self::fmt_error(resp));
-        }
+        Self::check_response(resp)?;
         Ok(())
     }
 
@@ -145,9 +138,7 @@ impl ApolloClient {
             self.base, self.env, self.app_id, self.cluster, ns
         );
         let resp = self.request(reqwest::Method::POST, &url)?.json(req).send()?;
-        if !resp.status().is_success() {
-            bail!("{}", Self::fmt_error(resp));
-        }
+        let resp = Self::check_response(resp)?;
         Ok(resp.json()?)
     }
 
@@ -180,26 +171,28 @@ impl ApolloClient {
 
     fn get_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<T> {
         let resp = self.request(reqwest::Method::GET, url)?.send()?;
-        if !resp.status().is_success() {
-            bail!("{}", Self::fmt_error(resp));
-        }
+        let resp = Self::check_response(resp)?;
         Ok(resp.json()?)
     }
 
-    fn fmt_error(resp: reqwest::blocking::Response) -> String {
+    /// Consume a response; if non-success, convert into a typed `AplError`.
+    /// On success, return the response for further processing (e.g. `.json()`).
+    fn check_response(
+        resp: reqwest::blocking::Response,
+    ) -> std::result::Result<reqwest::blocking::Response, AplError> {
+        if resp.status().is_success() {
+            return Ok(resp);
+        }
         let status = resp.status();
         let body = resp.text().unwrap_or_default();
-        match status {
-            StatusCode::UNAUTHORIZED => {
-                "401 Unauthorized: token invalid or expired".into()
-            }
-            StatusCode::FORBIDDEN => {
-                format!("403 Forbidden: no permission for this namespace. {body}")
-            }
-            StatusCode::NOT_FOUND => {
-                format!("404 Not Found: check appId / env / namespace / key. {body}")
-            }
-            _ => format!("HTTP {}: {body}", status.as_u16()),
-        }
+        Err(match status {
+            StatusCode::UNAUTHORIZED => AplError::Unauthorized,
+            StatusCode::FORBIDDEN => AplError::Forbidden { detail: body },
+            StatusCode::NOT_FOUND => AplError::NotFound { detail: body },
+            _ => AplError::HttpStatus {
+                code: status.as_u16(),
+                body,
+            },
+        })
     }
 }

@@ -86,17 +86,18 @@ apl get application timeout
 
 ## 命令一览
 
-| 命令                           | 说明                         |
-| ---------------------------- | -------------------------- |
-| `apl init`                   | 生成 `.apollo-cli.toml` 配置文件 |
-| `apl show`                   | 显示当前配置（token 脱敏）           |
-| `apl envs`                   | 列出所有环境和集群                  |
-| `apl ns`                     | 列出所有 Namespace             |
-| `apl get <ns> [key]`         | 读取配置，支持 `--keys k1,k2` 过滤  |
-| `apl set <ns> <key> <value>` | 创建或修改配置                    |
-| `apl delete <ns> <key>`      | 删除配置                       |
-| `apl publish <ns>`           | 发布 Namespace 变更            |
-| `apl upgrade`                | 升级到最新版本                   |
+| 命令 | 说明 |
+| --- | --- |
+| `apl init` | 生成 `.apollo-cli.toml` 配置文件 |
+| `apl show` | 显示当前配置（token 脱敏） |
+| `apl show <field>` | 显示单个字段值（如 `apl show app_id`） |
+| `apl envs` | 列出所有环境和集群 |
+| `apl ns` | 列出所有 Namespace |
+| `apl get <ns> [key]` | 读取配置，支持 `--keys k1,k2` 过滤 |
+| `apl set <ns> <key> <value>` | 创建或修改配置 |
+| `apl delete <ns> <key>` | 删除配置 |
+| `apl publish <ns>` | 发布 Namespace 变更 |
+| `apl upgrade` | 升级到最新版本 |
 
 ## 读取配置
 
@@ -121,10 +122,10 @@ apl get application --env FAT --format json
 ## 修改配置
 
 ```bash
-# 修改一个值（会显示确认提示；`--comment` 仅对新建 key 生效，更新已有 key 时会保留 Portal 上的备注）
+# 修改一个值（会显示确认提示；--comment 仅对新建 key 生效，更新已有 key 时会保留 Portal 上的备注）
 apl set application timeout 5000 --yes
 
-# 新建 key 时可写备注（更新已有 key 时不要传 `--comment`，避免误以为会改备注）
+# 新建 key 时可写备注（更新已有 key 时不要传 --comment，避免误以为会改备注）
 apl set application new.feature.flag true --comment "rollout flag" --yes
 
 # 修改后发布使其生效
@@ -135,7 +136,20 @@ apl publish application --title "update timeout"
 
 ## 配置文件
 
-文件位置：项目根目录 `.apollo-cli.toml`
+### 位置与查找
+
+`apl init` 在当前目录创建 `.apollo-cli.toml`。执行其他命令时，`apl` 会从当前目录开始向上逐级查找该文件（类似 Git 查找 `.git` 的方式），所以你可以在项目的任意子目录中使用。
+
+```
+my-project/
+├── .apollo-cli.toml    ← apl init 在这里创建
+├── src/
+│   └── ...             ← 在这里执行 apl get 也能找到配置
+└── tests/
+    └── ...             ← 这里也行
+```
+
+### 格式
 
 ```toml
 portal_url       = "http://apollo-portal.your-company.com"
@@ -147,17 +161,21 @@ default_operator = "your-domain-account"
 rate_limit_qps   = 10
 ```
 
-**配置优先级**：CLI 参数 > 环境变量 > 配置文件 > 默认值
+### 优先级
+
+```
+CLI 参数  >  环境变量  >  配置文件  >  默认值
+```
 
 支持的环境变量：
 
-| 环境变量                | 对应配置            |
-| ------------------- | --------------- |
-| `APOLLO_PORTAL_URL` | portal_url      |
-| `APOLLO_TOKEN`      | token           |
-| `APOLLO_ENV`        | default_env     |
-| `APOLLO_APP_ID`     | default_app_id  |
-| `APOLLO_CLUSTER`    | default_cluster |
+| 环境变量 | 对应配置 |
+| --- | --- |
+| `APOLLO_PORTAL_URL` | portal_url |
+| `APOLLO_TOKEN` | token |
+| `APOLLO_ENV` | default_env |
+| `APOLLO_APP_ID` | default_app_id |
+| `APOLLO_CLUSTER` | default_cluster |
 
 ## 全局选项
 
@@ -218,6 +236,20 @@ apl upgrade
 
 Agent 始终使用 `--format json` 获取结构化输出，并通过 `--keys` 只取需要的 key，避免上下文污染。
 
+## 错误处理
+
+`apl` 使用结构化错误类型，常见错误及含义：
+
+| 错误 | 含义 |
+| --- | --- |
+| `portal_url not set` | 必填配置缺失 — 执行 `apl init` |
+| `401 Unauthorized` | Token 无效或已过期 |
+| `403 Forbidden` | 无该 Namespace 的权限 |
+| `404 Not Found` | 检查 appId / env / namespace / key |
+| `Write operations are blocked for PRO` | 生产环境请通过 Apollo Portal 操作 |
+| `Confirmation required but stdin is not a terminal` | 传 `--yes` 或在交互式终端运行 |
+| `GitHub API rate limit exceeded` | 设置 `GITHUB_TOKEN` 或稍后重试 |
+
 ## 发布新版本
 
 推送 `v*` tag，GitHub Actions 自动编译 4 个平台 + 创建 Release：
@@ -227,36 +259,49 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-| 平台                            | 构建方式             |
-| ----------------------------- | ---------------- |
-| Linux x86_64                  | ubuntu-latest 原生 |
-| Linux aarch64                 | cross 交叉编译       |
-| macOS x86_64 (Intel)          | macos-15-intel 原生 |
-| macOS aarch64 (Apple Silicon) | macos-latest 原生  |
+| 平台 | 构建方式 |
+| --- | --- |
+| Linux x86_64 | ubuntu-latest 原生 |
+| Linux aarch64 | cross 交叉编译 |
+| macOS x86_64 (Intel) | macos-15-intel 原生 |
+| macOS aarch64 (Apple Silicon) | macos-latest 原生 |
 
 ## 项目结构
 
 ```
 apl-cli/
 ├── .github/workflows/
-│   └── release.yml     # CI: 打 tag → 编译 → 发 Release
+│   └── release.yml          # CI: 打 tag → 编译 → 发 Release
 ├── Cargo.toml
-├── install.sh          # 一键安装脚本
+├── install.sh               # 一键安装脚本
 ├── LICENSE
 ├── README.md
 ├── README.zh-CN.md
 ├── skills/
 │   └── apl-cli/
-│       └── SKILL.md    # AI Agent Skill（源文件）
+│       ├── SKILL.md         # AI Agent Skill 定义
+│       └── references/
+│           └── setup.md     # Skill 安装引导文档
 └── src/
-    ├── main.rs         # 入口
-    ├── cli.rs          # 命令行定义（clap derive）
-    ├── config.rs       # 配置文件加载与优先级合并
-    ├── client.rs       # Apollo Open API HTTP 客户端
-    ├── models.rs       # API 请求/响应模型
-    ├── output.rs       # 输出格式化（text 表格 / json）
-    ├── upgrade.rs      # 版本检查与自动升级
-    └── commands.rs     # 所有命令实现
+    ├── main.rs              # 入口
+    ├── cli.rs               # 命令行定义（clap derive）
+    ├── config.rs            # 配置文件加载与优先级合并
+    ├── client.rs            # Apollo Open API HTTP 客户端
+    ├── constants.rs         # 集中管理的常量
+    ├── error.rs             # 结构化错误类型（AplError）
+    ├── models.rs            # API 请求/响应模型
+    ├── output.rs            # 输出格式化（text 表格 / JSON）
+    ├── version_check.rs     # 版本缓存与 GitHub Release 检查
+    ├── skill_sync.rs        # Skill 文件同步
+    ├── upgrade.rs           # 二进制自升级
+    └── commands/
+        ├── mod.rs           # 命令分发 + 共享辅助函数
+        ├── init.rs          # apl init
+        ├── show.rs          # apl show
+        ├── get.rs           # apl get
+        ├── set.rs           # apl set
+        ├── delete.rs        # apl delete
+        └── publish.rs       # apl publish
 ```
 
 ## 许可证
